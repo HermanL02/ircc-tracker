@@ -24,6 +24,7 @@ Works with any application shown in the [IRCC application status tracker](https:
 - [Email alerts](#email-alerts)
 - [Multiple applications](#multiple-applications)
 - [HTTP API](#http-api)
+- [Permanent Residence Portal](#permanent-residence-portal)
 - [Running on a cloud server](#running-on-a-cloud-server)
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
@@ -303,6 +304,35 @@ Checks run in the background: `POST /checks` and `POST /tenants/:id/checks` answ
 curl -s -H "x-api-key: $KEY" localhost:3460/status
 curl -s -X POST -H "x-api-key: $KEY" localhost:3460/checks
 ```
+
+## Permanent Residence Portal
+
+The tracker can also watch the [Permanent Residence Portal](https://prson-srpel.apps.cic.gc.ca) (PR card, PR travel document and PR confirmation cases). That portal has its own email-and-password account, not GCKey, and needs no browser: the tracker signs in over HTTPS, reads your cases and their documents, and emails you when something changes. It only reads; nothing on the portal is changed.
+
+Set these in `.env` (the feature is off while `PR_PORTAL_EMAIL` is empty):
+
+| Variable | Meaning |
+| --- | --- |
+| `PR_PORTAL_EMAIL` | The email you sign in to the portal with |
+| `PR_PORTAL_PASSWORD` | Its password |
+| `PR_PORTAL_NOTIFY_TO` | Comma-separated recipients. Empty: `NOTIFY_EMAIL_TO` is used |
+| `PR_PORTAL_CRON` | When to check, in `CHECK_TIMEZONE`. Default `7 * * * *` (every hour) |
+
+You get one email when it starts watching, then one per change, for example:
+
+```
+• Case 1234567: an officer was assigned (members: 0 → 1)
+• Case 1234567: status Ready for Review → Approved
+• Case 1234567, document 77: documentApproved (none) → true
+```
+
+Fields the tracker has no wording for are still reported, by their name. There is no "no update" email for this portal. After `NOTIFY_ERROR_AFTER` failed checks in a row you get one failure email. To run only this part, leave every `GCKEY_*` and `IRCC_*` value empty.
+
+| Route | What it does |
+| --- | --- |
+| `GET /pr-portal/status` | Latest cases and documents, and the last change |
+| `GET /pr-portal/checks?limit=20` | Recent checks |
+| `POST /pr-portal/check` | Check now (409 while a check is running) |
 
 ## Running on a cloud server
 
