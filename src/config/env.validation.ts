@@ -80,7 +80,19 @@ export const envSchema = z.object({
   // Also email when nothing changed, with the latest raw responses.
   NOTIFY_EVERY_CHECK: bool('true'),
   NOTIFY_ERROR_AFTER: z.coerce.number().int().min(1).default(2),
+
+  // Optional: the Permanent Residence Portal (prson-srpel.apps.cic.gc.ca), which has its own
+  // email-and-password account, not GCKey. Leave PR_PORTAL_EMAIL empty to keep it off.
+  PR_PORTAL_EMAIL: z.union([z.literal(''), z.email()]).default(''),
+  PR_PORTAL_PASSWORD: z.string().default(''),
+  // Comma-separated recipients; falls back to NOTIFY_EMAIL_TO.
+  PR_PORTAL_NOTIFY_TO: z.string().default(''),
+  PR_PORTAL_CRON: z.string().default('7 * * * *'),
 }).superRefine((env, ctx) => {
+  if (env.PR_PORTAL_EMAIL && !env.PR_PORTAL_PASSWORD) {
+    ctx.addIssue({ code: 'custom', path: ['PR_PORTAL_PASSWORD'], message: 'PR_PORTAL_PASSWORD is required when PR_PORTAL_EMAIL is set' });
+  }
+
   if (env.GCKEY_USERNAME) {
     const result = singleTenantCredentials.safeParse(env);
     for (const issue of result.error?.issues ?? []) {
