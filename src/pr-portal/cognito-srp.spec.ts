@@ -8,7 +8,7 @@ function fakeFetch(opts: { second?: unknown; secondStatus?: number } = {}) {
   const calls: Call[] = [];
   const fn = (async (_url: unknown, init: RequestInit) => {
     const target = String((init.headers as Record<string, string>)['X-Amz-Target']).split('.')[1];
-    calls.push({ target, body: JSON.parse(String(init.body)) });
+    calls.push({ target, body: JSON.parse(init.body as string) });
     if (target === 'InitiateAuth') {
       return Response.json({
         ChallengeName: 'PASSWORD_VERIFIER',

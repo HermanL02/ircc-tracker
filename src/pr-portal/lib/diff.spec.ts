@@ -47,6 +47,12 @@ describe('describePrChanges', () => {
     expect(changes({ status: { id: 3, name: 'In Review' } })).toEqual([`Case ${ID}: status Ready for Review → In Review`]);
   });
 
+  it('uses the English label the portal really sends (statusEn, phaseEn)', () => {
+    const before = snap({ status: { id: 2, statusEn: 'Ready for Review', statusFr: 'x' }, phase: { id: 2, phaseEn: 'Confirmation', phaseFr: 'x' } });
+    const after = snap({ status: { id: 5, statusEn: 'Approved', statusFr: 'y' }, phase: { id: 3, phaseEn: 'Renewal', phaseFr: 'y' } });
+    expect(describePrChanges(before, after)).toEqual([`Case ${ID}: status Ready for Review → Approved`, `Case ${ID}: phase Confirmation → Renewal`]);
+  });
+
   it('reports a status given as a plain string', () => {
     expect(describePrChanges(snap({ status: 'A' }), snap({ status: 'B' }))).toEqual([`Case ${ID}: status A → B`]);
   });

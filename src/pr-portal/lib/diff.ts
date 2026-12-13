@@ -35,14 +35,16 @@ export function hashPrSnapshot(s: PrSnapshot): string {
 // A value as it reads in a sentence: objects and arrays as compact JSON.
 function show(value: unknown): string {
   if (value === null || value === undefined) return '(none)';
-  return typeof value === 'object' ? json(value) : String(value);
+  return typeof value === 'string' ? value : json(value);
 }
 
-// A lookup value such as { id: 2, name: 'Ready for Review' }, by its name.
-function named(value: unknown): string {
+// A lookup value such as { id: 2, statusEn: 'Ready for Review', statusFr: '…' }, by its English label.
+export function named(value: unknown): string {
   if (isObject(value)) {
-    for (const key of ['name', 'nameEn', 'en', 'id']) {
-      if (value[key] !== null && value[key] !== undefined && typeof value[key] !== 'object') return String(value[key]);
+    const english = Object.keys(value).filter((k) => /En$/.test(k));
+    for (const key of ['name', ...english, 'en', 'id']) {
+      const label = value[key];
+      if (typeof label === 'string' || typeof label === 'number') return String(label);
     }
   }
   return show(value);
