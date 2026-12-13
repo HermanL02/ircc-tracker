@@ -33,6 +33,11 @@ export class PrPortalCheck {
   @Column({ type: 'jsonb', default: () => "'[]'" })
   changes: string[];
 
+  // Set once the email for this check was delivered, or straight away when there was nothing to
+  // send. Later checks compare against the latest check that has it.
+  @Column({ name: 'notified_at', type: 'timestamptz', nullable: true })
+  notifiedAt: Date | null;
+
   // The cases and their documents exactly as the portal returned them.
   @Column({ type: 'jsonb', nullable: true, select: false })
   snapshot: PrSnapshot | null;

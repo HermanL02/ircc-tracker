@@ -12,8 +12,14 @@ export interface PrSnapshot {
 
 type Fields = Record<string, unknown>;
 
+// Key order and the order of list items carry no meaning in the portal's replies.
 function stable(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stable);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => [JSON.stringify(stable(item)), stable(item)] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, item]) => item);
+  }
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value)
@@ -41,7 +47,7 @@ function show(value: unknown): string {
 // A lookup value such as { id: 2, statusEn: 'Ready for Review', statusFr: '…' }, by its English label.
 export function named(value: unknown): string {
   if (isObject(value)) {
-    const english = Object.keys(value).filter((k) => /En$/.test(k));
+    const english = Object.keys(value).filter((k) => k.endsWith('En'));
     for (const key of ['name', ...english, 'en', 'id']) {
       const label = value[key];
       if (typeof label === 'string' || typeof label === 'number') return String(label);

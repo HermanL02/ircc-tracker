@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import type { Env } from '../config/env.validation.js';
 import { safeErrorText } from '../ircc/redact.js';
 import { NotifierService } from '../notify/notifier.service.js';
@@ -12,6 +12,13 @@ import { describePrChanges, hashPrSnapshot, named, type PrSnapshot } from './lib
 import { PrPortalClient } from './pr-portal.client.js';
 
 const PORTAL_URL = 'https://prson-srpel.apps.cic.gc.ca/en/login';
+const SUBJECT_MAX = 160;
+
+// One line, at most SUBJECT_MAX characters.
+function subjectLine(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > SUBJECT_MAX ? `${line.slice(0, SUBJECT_MAX - 1)}…` : line;
+}
 
 // Checks one Permanent Residence Portal account and emails what changed since the last
 // successful check. Off unless PR_PORTAL_EMAIL is set.
@@ -78,7 +85,7 @@ export class PrPortalService {
     let changes: string[];
     try {
       snapshot = await this.client.fetchSnapshot(this.config.get('PR_PORTAL_EMAIL', { infer: true }), password);
-      previous = (await this.latestOk())?.snapshot ?? null;
+      previous = (await this.latestSettled())?.snapshot ?? null;
       changes = previous ? describePrChanges(previous, snapshot) : [];
       Object.assign(check, {
         status: 'ok',
@@ -95,15 +102,21 @@ export class PrPortalService {
       Object.assign(check, { status: 'error', finishedAt: new Date(), error });
       await this.checks.save(check);
       this.logger.error(`PR portal check ${check.id} failed: ${error}`);
-      await this.email(() => this.alertOnRepeatedFailures());
+      await this.email(async () => {
+        await this.alertOnRepeatedFailures();
+        return true;
+      });
       return check;
     }
 
     this.logger.log(
       `PR portal check ${check.id}: ${changes.length ? `${changes.length} change(s)` : previous ? 'no changes' : 'baseline saved'}`,
     );
+    // Until its email is delivered this check is not a baseline: the next one compares against the
+    // last settled check, finds the same changes and sends them again.
+    let delivered = true;
     if (!previous) {
-      await this.email(() =>
+      delivered = await this.email(() =>
         this.notifier.send(
           this.recipients(),
           `PR portal tracker is watching ${snapshot.cases.length} case(s)`,
@@ -111,7 +124,15 @@ export class PrPortalService {
         ),
       );
     } else if (changes.length) {
-      await this.email(() => this.notifier.send(this.recipients(), `PR portal update: ${changes[0]}`, this.body(snapshot, changes)));
+      delivered = await this.email(() =>
+        this.notifier.send(this.recipients(), subjectLine(`PR portal update: ${changes[0]}`), this.body(snapshot, changes)),
+      );
+    }
+    if (delivered) {
+      check.notifiedAt = new Date();
+      await this.checks.save(check);
+    } else {
+      this.logger.warn(`PR portal check ${check.id}: email not delivered; the next check will send it again`);
     }
     return check;
   }
@@ -121,6 +142,15 @@ export class PrPortalService {
     return this.checks.findOne({
       select: { id: true, finishedAt: true, snapshot: true },
       where: { status: 'ok' },
+      order: { startedAt: 'DESC' },
+    });
+  }
+
+  // The latest successful check whose email went out (or that had nothing to send).
+  private latestSettled(): Promise<PrPortalCheck | null> {
+    return this.checks.findOne({
+      select: { id: true, finishedAt: true, snapshot: true },
+      where: { status: 'ok', notifiedAt: Not(IsNull()) },
       order: { startedAt: 'DESC' },
     });
   }
@@ -136,11 +166,13 @@ export class PrPortalService {
   }
 
   // The check is already stored; a mail failure must not turn it into a failed check.
-  private async email(send: () => Promise<void>): Promise<void> {
+  // Resolves to whether the email was delivered.
+  private async email(send: () => Promise<boolean>): Promise<boolean> {
     try {
-      await send();
+      return await send();
     } catch (e) {
       this.logger.error(`PR portal email failed: ${(e as Error).message.split('\n')[0]}`);
+      return false;
     }
   }
 

@@ -82,3 +82,13 @@ changes) instead of opening the portal by hand.
 
 Exact field names of the API responses beyond the ones listed; the diff is
 generic so they do not need to be known up front.
+
+## Changes after review (2026-12-13)
+
+- The diff reports each differing top-level field of a case or document once
+  (not per nested path); list order is ignored. Status and phase use the
+  portal's English label (`statusEn`, `phaseEn`).
+- `pr_portal_checks.notified_at`: a check only becomes the baseline for later
+  comparisons once its email was delivered (or it had nothing to send), so a
+  change whose email failed is reported again on the next check.
+- Email subjects are one line of at most 160 characters.
