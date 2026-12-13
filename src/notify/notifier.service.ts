@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
 
 // Sends email through useSend's HTTP API. A no-op when USESEND_API_KEY is empty or there are no recipients.
+// `send` resolves to false when useSend refused the email, true otherwise (including the no-op cases).
 @Injectable()
 export class NotifierService {
   private readonly logger = new Logger(NotifierService.name);
@@ -18,14 +19,14 @@ export class NotifierService {
       .filter(Boolean);
   }
 
-  async send(to: string[], subject: string, text: string): Promise<void> {
+  async send(to: string[], subject: string, text: string): Promise<boolean> {
     if (!this.config.get('USESEND_API_KEY', { infer: true })) {
       this.logger.log(`Email disabled; would have sent "${subject}"`);
-      return;
+      return true;
     }
     if (to.length === 0) {
       this.logger.log(`No recipients; would have sent "${subject}"`);
-      return;
+      return true;
     }
     const res = await fetch(new URL('/api/v1/emails', this.config.get('USESEND_API_URL', { infer: true })), {
       method: 'POST',
@@ -42,5 +43,6 @@ export class NotifierService {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) this.logger.error(`useSend returned ${res.status}: ${await res.text()}`);
+    return res.ok;
   }
 }

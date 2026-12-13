@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import type { Repository } from 'typeorm';
+import { FindOperator, type Repository } from 'typeorm';
 import type { Env } from '../config/env.validation.js';
 import type { NotifierService } from '../notify/notifier.service.js';
 import type { PrPortalCheck } from './entities/pr-portal-check.entity.js';
@@ -16,7 +16,7 @@ class FakeChecks {
   private nextId = 1;
 
   create(fields: Partial<PrPortalCheck>): PrPortalCheck {
-    return { error: null, changed: false, changes: [], snapshot: null, ...fields } as PrPortalCheck;
+    return { error: null, changed: false, changes: [], snapshot: null, notifiedAt: null, ...fields } as PrPortalCheck;
   }
 
   async save(check: PrPortalCheck): Promise<PrPortalCheck> {
@@ -29,7 +29,17 @@ class FakeChecks {
 
   async find(opts: { where?: Record<string, unknown>; take?: number }) {
     const rows = this.rows
-      .filter((row) => Object.entries(opts.where ?? {}).every(([k, v]) => (row as unknown as Record<string, unknown>)[k] === v))
+      .filter((row) =>
+        Object.entries(opts.where ?? {}).every(([k, v]) => {
+          const actual = (row as unknown as Record<string, unknown>)[k];
+          if (v instanceof FindOperator) {
+            // Only Not(IsNull()) is supported.
+            if (v.type !== 'not' || v.child?.type !== 'isNull') throw new Error('FakeChecks: unsupported operator');
+            return actual !== null && actual !== undefined;
+          }
+          return actual === v;
+        }),
+      )
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
     return opts.take === undefined ? rows : rows.slice(0, opts.take);
   }
@@ -55,7 +65,7 @@ function setup(env: Partial<Env> = {}) {
     }),
   };
   const notifier = {
-    send: vi.fn(async (_to: string[], _subject: string, _text: string) => undefined),
+    send: vi.fn(async (_to: string[], _subject: string, _text: string) => true),
     adminRecipients: vi.fn(() => ['admin@example.com']),
   };
   const values: Partial<Env> = {
@@ -79,7 +89,9 @@ function setup(env: Partial<Env> = {}) {
     vi.setSystemTime((clock += 60_000));
     return service.runCheck('manual');
   };
-  const setNext = (result: Promise<PrSnapshot>) => (next = result);
+  const setNext = (result: Promise<PrSnapshot>) => {
+    next = result;
+  };
   return { service, checks, client, notifier, run, setNext };
 }
 
@@ -192,8 +204,54 @@ describe('PrPortalService', () => {
   it('still records the check when the email cannot be sent', async () => {
     const { run, notifier, service } = setup();
     notifier.send.mockRejectedValueOnce(new Error('useSend down'));
-    await expect(run(snap('Ready for Review'))).resolves.toMatchObject({ status: 'ok' });
+    await expect(run(snap('Ready for Review'))).resolves.toMatchObject({ status: 'ok', notifiedAt: null });
     expect(service.running).toBe(false);
+  });
+
+  it.each([
+    ['throws', () => Promise.reject(new Error('useSend down'))],
+    ['is refused by the mail service', () => Promise.resolve(false)],
+  ])('reports a change again on the next check when its email %s', async (_how, failure) => {
+    const { run, notifier } = setup();
+    await run(snap('Ready for Review'));
+    notifier.send.mockImplementationOnce(failure);
+    const lost = await run(snap('In Review'));
+    expect(lost).toMatchObject({ status: 'ok', changed: true, notifiedAt: null });
+    const retry = await run(snap('In Review'));
+    expect(retry.changes).toEqual(['Case 1234567: status Ready for Review → In Review']);
+    expect(retry.notifiedAt).toBeInstanceOf(Date);
+    expect(notifier.send.mock.calls.at(-1)![1]).toBe('PR portal update: Case 1234567: status Ready for Review → In Review');
+    // Once delivered, it is not sent a third time.
+    const after = await run(snap('In Review'));
+    expect(after.changed).toBe(false);
+    expect(notifier.send).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends the baseline email again when the first one failed', async () => {
+    const { run, notifier } = setup();
+    notifier.send.mockResolvedValueOnce(false);
+    await run(snap('Ready for Review'));
+    await run(snap('Ready for Review'));
+    expect(notifier.send.mock.calls.map((c) => c[1])).toEqual([
+      'PR portal tracker is watching 1 case(s)',
+      'PR portal tracker is watching 1 case(s)',
+    ]);
+  });
+
+  it('marks a check with nothing to send as settled', async () => {
+    const { run } = setup();
+    await run(snap('Ready for Review'));
+    expect((await run(snap('Ready for Review'))).notifiedAt).toBeInstanceOf(Date);
+  });
+
+  it('keeps the subject on one line and short', async () => {
+    const { run, notifier } = setup();
+    await run(snap('Ready for Review'));
+    await run({ ...snap('Ready for Review'), cases: [{ ...snap('Ready for Review').cases[0], note: `line one\nline two ${'x'.repeat(400)}` }] });
+    const subject = notifier.send.mock.calls[1][1];
+    expect(subject).not.toContain('\n');
+    expect(subject.length).toBeLessThanOrEqual(160);
+    expect(subject.endsWith('…')).toBe(true);
   });
 
   it('reports the latest status, and 404 before the first success', async () => {

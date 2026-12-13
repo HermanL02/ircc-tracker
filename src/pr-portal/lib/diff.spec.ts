@@ -29,6 +29,13 @@ describe('describePrChanges', () => {
     expect(hashPrSnapshot(reordered)).toBe(hashPrSnapshot(snap()));
   });
 
+  it('ignores the order of items in a list, in the diff and in the hash', () => {
+    const before = snap({ rejectionReasons: [{ id: 1 }, { id: 2 }], caseMetadata: { tags: ['a', 'b'] } });
+    const after = snap({ rejectionReasons: [{ id: 2 }, { id: 1 }], caseMetadata: { tags: ['b', 'a'] } });
+    expect(describePrChanges(before, after)).toEqual([]);
+    expect(hashPrSnapshot(after)).toBe(hashPrSnapshot(before));
+  });
+
   it('hashes different snapshots differently', () => {
     expect(hashPrSnapshot(snap({ officeId: 7 }))).not.toBe(hashPrSnapshot(snap()));
   });
