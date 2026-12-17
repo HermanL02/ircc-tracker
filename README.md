@@ -24,6 +24,7 @@ Works with any application shown in the [IRCC application status tracker](https:
 - [Email alerts](#email-alerts)
 - [Multiple applications](#multiple-applications)
 - [HTTP API](#http-api)
+- [MCP server (use it from Claude)](#mcp-server-use-it-from-claude)
 - [Permanent Residence Portal](#permanent-residence-portal)
 - [Running on a cloud server](#running-on-a-cloud-server)
 - [Troubleshooting](#troubleshooting)
@@ -304,6 +305,16 @@ Checks run in the background: `POST /checks` and `POST /tenants/:id/checks` answ
 curl -s -H "x-api-key: $KEY" localhost:3460/status
 curl -s -X POST -H "x-api-key: $KEY" localhost:3460/checks
 ```
+
+## MCP server (use it from Claude)
+
+`POST /mcp` is a remote [MCP](https://modelcontextprotocol.io) endpoint (Streamable HTTP, stateless), so an AI assistant can drive the tracker. It uses the same API key as the HTTP API (`x-api-key` header or `Authorization: Bearer`).
+
+```bash
+claude mcp add --transport http ircc https://your-host/mcp --header "x-api-key: YOUR_API_KEY"
+```
+
+Tools: `list_tenants`, `get_tenant`, `create_tenant`, `update_tenant`, `run_check` (waits up to 2 minutes for the result), `get_status`, `list_checks`, `get_check`, `pr_portal_status`, `pr_portal_checks`, `pr_portal_check`. There is no delete tool, and no tool ever returns a password or TOTP secret.
 
 ## Permanent Residence Portal
 
