@@ -11,5 +11,6 @@ import { PrPortalService } from './pr-portal.service.js';
   imports: [TypeOrmModule.forFeature([PrPortalCheck])],
   controllers: [PrPortalController],
   providers: [PrPortalService, PrPortalScheduler, PrPortalClient, NotifierService],
+  exports: [PrPortalService],
 })
 export class PrPortalModule {}

@@ -14,5 +14,6 @@ import { TrackerService } from './tracker.service.js';
   imports: [TypeOrmModule.forFeature([Check]), TenantsModule],
   controllers: [TrackerController, TenantsController],
   providers: [TrackerService, TrackerScheduler, IrccPortalService, TotpService, NotifierService],
+  exports: [TrackerService],
 })
 export class TrackerModule {}
