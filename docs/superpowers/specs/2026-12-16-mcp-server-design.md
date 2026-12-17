@@ -12,7 +12,7 @@ status/history, instead of SSH plus curl through a loopback-only port.
 - Public at `https://ircc.hermanyiqunliang.com`.
 
 ## Non-goals
-- OAuth / claude.ai web connector support (header auth only for now; can be added later).
+- OAuth. Header auth (`x-api-key`) works for both Claude Code and claude.ai custom connectors.
 - Starting/stopping the Coolify service from MCP.
 - Deleting tenants from MCP (stays an HTTP-API-only action).
 
